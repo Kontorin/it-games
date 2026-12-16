@@ -1,33 +1,38 @@
-# API_CONTRACT.md — Единый контракт API «Омскодоку: Пасьянс»
+# API_CONTRACT.md — Единый контракт БД и API «Омскодоку: Пасьянс»
 
 Базовый URL: `http://localhost:8000` (на фронтенде все запросы идут через префикс `/api`).
-Авторизация: `Authorization: Bearer <access_token>`.
+Авторизация: `Authorization: Bearer <access_token>`. При отсутствии токена пользователь считается `guest`.
 
 ---
 
-## 1. Система
+## 1. Схема БД (`data/omskodoku.db`)
+
+### Дополнительное ТЗ
+- `users`: `id`, `username`, `password_hash`, `role` (`guest` | `partner` | `moderator` | `admin`), `full_name`
+- `events`: `id`, `title`, `date_start`, `date_end`, `month_label`, `target_audience`, `description`, `organizer`, `status` (`approved` | `pending`), `created_by`
+- `companies`: `id`, `inn`, `name`, `region`, `accreditation_status`, `rating_score`
+- `rating_weights`: `w_total_events`, `w_last_year_events`, `w_total_days`, `w_last_year_days`, `w_unique_audiences`
+
+### Базовый проект «Омскодоку: Пасьянс» (судоку 3×3)
+- `cards`: `id`, `title`, `row_cat`, `col_cat`, `it_domain`, `explanation`, `source_url`, `status`
+- `grids`: `id`, `play_date`, `row_cats_json`, `col_cats_json`, `deck_json`, `is_solvable`
+- `game_sessions`: `id`, `user_id`, `grid_id`, `status`, `solve_time_sec`, `moves_count`
+- `session_moves`: `id`, `session_id`, `card_id`, `cell_row`, `cell_col`, `is_correct`
+- `user_stats`: `user_id`, `games_played`, `wins_count`, `avg_solve_time_sec`, `best_solve_time_sec`, `intellect_rating`, `current_streak_days`
+
+---
+
+## 2. Система (`backend/app/main.py`)
 ### `GET /api/health`
-Проверка работоспособности сервиса.
-- **Response `200`:**
-```json
-{
-  "status": "ok",
-  "service": "omskodoku-backend"
-}
-```
+- **Response `200`:** `{"status": "ok", "service": "omskodoku-backend"}`
 
 ---
 
-## 2. Аутентификация и пользователи (`backend/app/auth/`)
+## 3. Авторизация и пользователи (`backend/app/auth/`)
+Тестовые учётные записи сидера: `admin / admin123`, `moderator / mod123`, `partner / part123`.
+
 ### `POST /api/auth/login`
-Вход пользователя и получение JWT-токена.
-- **Request:**
-```json
-{
-  "username": "mentor",
-  "password": "secret"
-}
-```
+- **Request:** `{"username": "admin", "password": "admin123"}`
 - **Response `200`:**
 ```json
 {
@@ -35,148 +40,157 @@
   "token_type": "bearer",
   "user": {
     "id": 1,
-    "username": "mentor",
-    "full_name": "Иванов И.И.",
-    "role": "mentor"
+    "username": "admin",
+    "full_name": "Администратор",
+    "role": "admin"
   }
 }
 ```
-Возможные значения `role`: `"participant"`, `"student"`, `"editor"`, `"qa"`, `"mentor"`, `"admin"`.
 
-### `GET /api/users`
-Список пользователей системы (доступно администратору / координатору).
-- **Response `200`:**
-```json
-{
-  "items": [
-    {
-      "id": 1,
-      "username": "mentor",
-      "full_name": "Иванов И.И.",
-      "role": "mentor",
-      "is_active": true
-    }
-  ],
-  "total": 1
-}
-```
+### `GET /api/users` *(только `admin`)*
+- **Response `200`:** `{"items": [{"id": 1, "username": "admin", "full_name": "...", "role": "admin"}], "total": 1}`
+
+### `POST /api/users` *(только `admin`, самостоятельной регистрации нет)*
+- **Request:** `{"username": "partner2", "password": "secret", "full_name": "ООО Тест", "role": "partner"}`
+- **Response `201`:** `{"id": 4, "username": "partner2", "full_name": "ООО Тест", "role": "partner"}`
 
 ---
 
-## 3. Мероприятия (`backend/app/events/`)
-### `GET /api/events`
-Список мероприятий (поддерживает query-параметры `status`, `month`, `search`).
+## 4. Календарь мероприятий (`backend/app/events/`)
+### `GET /api/events` *(доступно `guest` без токена)*
+Возвращает только `approved` мероприятия; поддерживает поиск и фильтрацию по аналитическим полям (`search`, `month_label`, `target_audience`, `organizer`, `date_from`, `date_to`).
 - **Response `200`:**
 ```json
 {
   "items": [
     {
       "id": 1,
-      "number_in_plan": "1.",
-      "month_group": "Сентябрь 2027 г.",
-      "title": "Организация участия в онлайн-уроке «Искусственный интеллект в отраслях»",
-      "planned_dates": "18 сентября - 8 октября 2027 г.",
-      "participants": "Обучающиеся 1 – 11 кл.",
-      "description": "Краткое описание мероприятия...",
-      "responsible": "Министерство образования",
+      "title": "Онлайн-урок «Искусственный интеллект в отраслях»",
+      "date_start": "2027-09-18",
+      "date_end": "2027-10-08",
+      "month_label": "Сентябрь 2027 г.",
+      "target_audience": "Обучающиеся 1–11 кл.",
+      "description": "...",
+      "organizer": "Министерство образования",
       "status": "approved",
-      "approved_by": 1,
-      "approved_at": "2026-12-16T12:00:00Z"
+      "is_recommended": false
     }
   ],
-  "total": 1
+  "total": 1,
+  "nearest_event_id": 1
 }
 ```
-Возможные значения `status`: `"draft"`, `"pending"`, `"approved"`, `"rejected"`.
+`is_recommended: true`, если `organizer` входит в ТОП-10 компаний.
 
-### `POST /api/events/upload`
-Загрузка файла `Приложение 1.docx` (`multipart/form-data`, поле `file`).
-- **Response `200`:**
-```json
-{
-  "imported_count": 25,
-  "status": "ok"
-}
-```
+### `POST /api/events` и `PUT /api/events/{id}` *(только `moderator`)*
+Добавление и редактирование мероприятия.
 
-### `POST /api/events/{id}/approve`
-Одобрение (или отклонение) мероприятия наставником/администратором.
-- **Request:**
-```json
-{
-  "approved": true,
-  "comment": "Проверено, соответствует плану"
-}
-```
-- **Response `200`:**
-```json
-{
-  "id": 1,
-  "status": "approved",
-  "approved_by": 1,
-  "approved_at": "2026-12-16T12:00:00Z"
-}
-```
+### `POST /api/events/upload` *(только `partner`)*
+Импорт мероприятий из CSV/JSON-шаблона; сохраняет записи со статусом `pending`.
+- **Response `200`:** `{"imported_count": 3, "status": "pending"}`
+
+### `GET /api/events/pending` *(только `moderator`)*
+Очередь заявок партнёров со статусом `pending`.
+
+### `PATCH /api/events/{id}/approve` *(только `moderator`)*
+Переводит заявку из `pending` в `approved`.
+- **Response `200`:** `{"id": 10, "status": "approved"}`
 
 ---
 
-## 4. ИТ-компании и рейтинг (`backend/app/rating/`)
-### `GET /api/companies`
-Список аккредитованных ИТ-компаний с рассчитанным рейтингом (поддерживает `search`, `status`, `limit`, `offset`).
+## 5. Рейтинг ТОП-10 ИТ-компаний Омска и статистика (`backend/app/rating/`)
+### `GET /api/companies` *(доступно `guest` без токена)*
+Отсортированный по убыванию `rating_score` список аккредитованных ИТ-компаний Омской области. Первые 10 имеют `is_top10: true`.
 - **Response `200`:**
 ```json
 {
   "items": [
     {
-      "id": 6520,
-      "name_organization": "ОБЩЕСТВО С ОГРАНИЧЕННОЙ ОТВЕТСТВЕННОСТЬЮ ...",
-      "ogrn": "1167456...",
-      "inn": "7449130093",
-      "date_record": "2016-11-15",
-      "date_decision": "2016-11-15",
-      "number_decision": "№ 560",
-      "status": "Действующая",
-      "rating_score": 84.5
+      "id": 1,
+      "inn": "5500000001",
+      "name": "ООО «ОмскИТ»",
+      "region": "Омская область",
+      "accreditation_status": "Действует",
+      "rating_score": 92.4,
+      "is_top10": true,
+      "metrics": {
+        "total_events": 12,
+        "last_year_events": 6,
+        "total_days": 24,
+        "last_year_days": 10,
+        "unique_audiences": 4
+      }
     }
   ],
   "total": 1
 }
 ```
 
-### `POST /api/companies/sync`
-Синхронизация реестра компаний из `data/Приложение 2.csv` (или загруженного CSV-файла).
-- **Response `200`:**
-```json
-{
-  "processed": 1000,
-  "created": 950,
-  "updated": 50,
-  "status": "ok"
-}
-```
+### `POST /api/companies/sync` *(только `admin`)*
+Актуализация реестра компаний из `data/Приложение 2.csv`.
 
-### `GET /api/rating/weights`
-Получение текущих весовых коэффициентов расчёта рейтинга.
-- **Response `200`:**
+### `GET /api/rating/weights` и `PUT /api/rating/weights` *(только `admin`)*
+Просмотр и обновление весов `w1..w5` с немедленным пересчётом рейтинга:
 ```json
 {
   "weights": {
-    "active_status": 0.4,
-    "accreditation_age": 0.3,
-    "events_participation": 0.3
+    "w_total_events": 0.2,
+    "w_last_year_events": 0.25,
+    "w_total_days": 0.15,
+    "w_last_year_days": 0.2,
+    "w_unique_audiences": 0.2
   }
 }
 ```
 
-### `PUT /api/rating/weights`
-Обновление весовых коэффициентов расчёта рейтинга (сумма весов = `1.0`).
-- **Request / Response `200`:**
+### `GET /api/sudoku/stats`
+Статистика игрока (`user_stats`):
 ```json
 {
-  "weights": {
-    "active_status": 0.5,
-    "accreditation_age": 0.25,
-    "events_participation": 0.25
-  }
+  "games_played": 5,
+  "wins_count": 4,
+  "avg_solve_time_sec": 84.5,
+  "best_solve_time_sec": 52,
+  "intellect_rating": 1135,
+  "current_streak_days": 3
 }
 ```
+
+---
+
+## 6. Игровой движок «Пасьянс дня 3×3» (`backend/app/sudoku/`)
+### `GET /api/sudoku/daily`
+Возвращает активную сетку 3×3 и колоду из 9 карточек:
+```json
+{
+  "grid_id": 1,
+  "play_date": "2026-12-16",
+  "row_cats": ["ИИ", "Кибербезопасность", "Веб-разработка"],
+  "col_cats": ["Python", "SQL", "1С"],
+  "deck": [
+    {
+      "id": 1,
+      "title": "PyTorch",
+      "it_domain": "ИИ",
+      "source_url": "https://example.org"
+    }
+  ]
+}
+```
+
+### `POST /api/sudoku/move`
+Проверка хода (свободная ячейка + совпадение `row_cat` и `col_cat` карты):
+- **Request:** `{"session_id": 1, "grid_id": 1, "card_id": 1, "cell_row": 0, "cell_col": 0}`
+- **Response `200`:**
+```json
+{
+  "is_correct": true,
+  "explanation": "PyTorch используется для задач ИИ и пишется на Python.",
+  "game_status": "in_progress",
+  "it_domain": "ИИ"
+}
+```
+Возможные значения `game_status`: `"in_progress"`, `"won"`, `"deadlock"`.
+
+### `POST /api/sudoku/cards` и `PATCH /api/sudoku/cards/{id}/approve` *(только `moderator`)*
+Добавление новой карточки судоку 3×3 и её одобрение.

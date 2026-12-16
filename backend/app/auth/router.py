@@ -11,5 +11,11 @@ async def login_stub():
 
 @router.get("/users")
 async def list_users_stub():
-    """Заглушка получения списка пользователей (RBAC)."""
+    """Заглушка списка пользователей (admin)."""
     return {"items": [], "total": 0, "status": "stub"}
+
+
+@router.post("/users")
+async def create_user_stub():
+    """Заглушка создания пользователя с выбранной ролью (admin)."""
+    return {"status": "stub", "message": "users create not implemented yet"}
